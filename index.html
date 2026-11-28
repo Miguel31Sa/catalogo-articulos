@@ -1,0 +1,491 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catálogo de artículos</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background: #f4f6f9;
+    color: #222;
+}
+
+header {
+    background: #164e8a;
+    color: white;
+    padding: 22px;
+    text-align: center;
+}
+
+main {
+    max-width: 900px;
+    margin: 25px auto;
+    padding: 0 16px;
+}
+
+.panel {
+    background: white;
+    padding: 20px;
+    border-radius: 10px;
+    margin-bottom: 20px;
+    box-shadow: 0 2px 8px #00000012;
+}
+
+input, button {
+    font: inherit;
+    padding: 12px;
+    border-radius: 6px;
+}
+
+input {
+    width: 100%;
+    border: 1px solid #bbb;
+    margin: 6px 0 12px;
+}
+
+button {
+    border: none;
+    cursor: pointer;
+    background: #164e8a;
+    color: white;
+    margin: 3px;
+}
+
+button:hover { opacity: .85; }
+
+button.secundario {
+    background: #555;
+}
+
+button.eliminar {
+    background: #b42318;
+}
+
+button.editar {
+    background: #176b45;
+}
+
+.buscador {
+    display: flex;
+    gap: 8px;
+}
+
+.buscador input { flex: 1; }
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+th, td {
+    padding: 12px 8px;
+    text-align: left;
+    border-bottom: 1px solid #ddd;
+}
+
+th { background: #eef2f7; }
+
+.precio {
+    font-weight: bold;
+    white-space: nowrap;
+}
+
+.resultado {
+    border: 1px solid #ddd;
+    padding: 14px;
+    margin-top: 10px;
+    border-radius: 8px;
+}
+
+.oculto { display: none; }
+
+.mensaje {
+    margin: 10px 0;
+    color: #164e8a;
+}
+
+#tabla { overflow-x: auto; }
+
+@media (max-width: 600px) {
+    main { padding: 0 10px; }
+    .panel { padding: 14px; }
+    th, td { padding: 10px 5px; font-size: 14px; }
+    .buscador { flex-direction: column; }
+    .buscador button { width: 100%; }
+}
+</style>
+</head>
+
+<body>
+
+<header>
+    <h1>Catálogo de artículos</h1>
+    <p>Consulta de artículos y precios</p>
+</header>
+
+<main>
+
+    <section class="panel">
+        <h2>Buscar artículo</h2>
+
+        <div class="buscador">
+            <input id="busqueda"
+                   placeholder="Escribe el nombre o número del artículo">
+            <button id="btnBuscar">Buscar</button>
+        </div>
+
+        <div id="resultado"></div>
+    </section>
+
+    <section class="panel">
+        <h2>Todos los artículos</h2>
+
+        <p id="estado">Cargando artículos...</p>
+
+        <div id="tabla"></div>
+    </section>
+
+    <section class="panel">
+        <h2>Administración</h2>
+
+        <div id="login">
+            <p>Inicia sesión para administrar los artículos.</p>
+
+            <label>Correo electrónico</label>
+            <input id="correo" type="email">
+
+            <label>Contraseña</label>
+            <input id="contrasena" type="password">
+
+            <button id="btnLogin">Iniciar sesión</button>
+        </div>
+
+        <div id="admin" class="oculto">
+            <p>Sesión de administrador activa.</p>
+            <button id="btnAgregar">Agregar artículo</button>
+            <button id="btnLogout" class="secundario">
+                Cerrar sesión
+            </button>
+        </div>
+
+        <p id="mensaje" class="mensaje"></p>
+    </section>
+
+</main>
+
+<script>
+const SUPABASE_URL = "https://jsqlaclhifjatgympvrr.supabase.co";
+const SUPABASE_KEY = "sb_publishable_z0pDemjGiwS22lCcCeYvOg_fytR-zbp";
+
+const { createClient } = supabase;
+
+const db = createClient(
+    SUPABASE_URL,
+    SUPABASE_KEY
+);
+
+let esAdmin = false;
+let articulos = [];
+
+const $ = id => document.getElementById(id);
+
+function mensaje(texto) {
+    $("mensaje").textContent = texto;
+}
+
+function dinero(valor) {
+    return Number(valor).toLocaleString("es-MX", {
+        style: "currency",
+        currency: "MXN"
+    });
+}
+
+async function cargarArticulos() {
+    $("estado").textContent = "Cargando artículos...";
+
+    const { data, error } = await db
+        .from("articulos")
+        .select("id, numero, nombre, precio")
+        .order("nombre");
+
+    if (error) {
+        $("estado").textContent = "No se pudieron cargar los artículos.";
+        console.error(error);
+        return;
+    }
+
+    articulos = data || [];
+
+    mostrarArticulos();
+    buscar();
+}
+
+function mostrarArticulos() {
+    $("estado").textContent =
+        articulos.length + " artículos registrados.";
+
+    const contenedor = $("tabla");
+    contenedor.replaceChildren();
+
+    if (!articulos.length) {
+        contenedor.textContent = "Todavía no hay artículos registrados.";
+        return;
+    }
+
+    const tabla = document.createElement("table");
+    const encabezado = document.createElement("thead");
+    const filaTitulo = document.createElement("tr");
+
+    ["Número", "Nombre", "Precio", "Acciones"].forEach(texto => {
+        const th = document.createElement("th");
+        th.textContent = texto;
+        filaTitulo.appendChild(th);
+    });
+
+    encabezado.appendChild(filaTitulo);
+    tabla.appendChild(encabezado);
+
+    const cuerpo = document.createElement("tbody");
+
+    articulos.forEach(articulo => {
+        const fila = document.createElement("tr");
+
+        [articulo.numero, articulo.nombre, dinero(articulo.precio)]
+            .forEach((texto, i) => {
+                const td = document.createElement("td");
+                td.textContent = texto;
+
+                if (i === 2) td.className = "precio";
+
+                fila.appendChild(td);
+            });
+
+        const acciones = document.createElement("td");
+
+        if (esAdmin) {
+            const editar = document.createElement("button");
+            editar.textContent = "Editar";
+            editar.className = "editar";
+            editar.onclick = () => editarArticulo(articulo);
+
+            const eliminar = document.createElement("button");
+            eliminar.textContent = "Eliminar";
+            eliminar.className = "eliminar";
+            eliminar.onclick = () => eliminarArticulo(articulo);
+
+            acciones.append(editar, eliminar);
+        } else {
+            acciones.textContent = "Solo consulta";
+        }
+
+        fila.appendChild(acciones);
+        cuerpo.appendChild(fila);
+    });
+
+    tabla.appendChild(cuerpo);
+    contenedor.appendChild(tabla);
+}
+
+function buscar() {
+    const texto = $("busqueda").value.trim().toLowerCase();
+    const resultado = $("resultado");
+
+    resultado.replaceChildren();
+
+    if (!texto) return;
+
+    const encontrados = articulos.filter(a =>
+        a.numero.toLowerCase().includes(texto) ||
+        a.nombre.toLowerCase().includes(texto)
+    );
+
+    if (!encontrados.length) {
+        resultado.textContent = "No se encontraron artículos.";
+        return;
+    }
+
+    encontrados.forEach(a => {
+        const div = document.createElement("div");
+        div.className = "resultado";
+
+        const numero = document.createElement("strong");
+        numero.textContent = a.numero;
+
+        const nombre = document.createElement("p");
+        nombre.textContent = a.nombre;
+
+        const precio = document.createElement("h3");
+        precio.textContent = dinero(a.precio);
+
+        div.append(numero, nombre, precio);
+        resultado.appendChild(div);
+    });
+}
+
+async function iniciarSesion() {
+    mensaje("");
+
+    const { error } = await db.auth.signInWithPassword({
+        email: $("correo").value.trim(),
+        password: $("contrasena").value
+    });
+
+    if (error) {
+        mensaje("No se pudo iniciar sesión. Revisa tus datos.");
+        return;
+    }
+
+    await revisarSesion();
+}
+
+async function revisarSesion() {
+    const { data } = await db.auth.getUser();
+
+    esAdmin = false;
+
+    if (data.user) {
+        const { data: admin, error } = await db
+            .from("administradores")
+            .select("usuario_id")
+            .eq("usuario_id", data.user.id)
+            .maybeSingle();
+
+        esAdmin = !error && !!admin;
+    }
+
+    $("login").classList.toggle("oculto", esAdmin);
+    $("admin").classList.toggle("oculto", !esAdmin);
+
+    if (!esAdmin && data.user) {
+        await db.auth.signOut();
+        mensaje("Esta cuenta no tiene permisos de administrador.");
+    }
+
+    mostrarArticulos();
+}
+
+async function cerrarSesion() {
+    await db.auth.signOut();
+    esAdmin = false;
+    $("contrasena").value = "";
+    mensaje("Sesión cerrada.");
+    await revisarSesion();
+}
+
+async function agregarArticulo() {
+    const numero = prompt("Número de artículo:");
+    if (numero === null) return;
+
+    const nombre = prompt("Nombre del artículo:");
+    if (nombre === null) return;
+
+    const precioTexto = prompt("Precio del artículo en pesos:");
+
+    if (precioTexto === null) return;
+
+    const precio = Number(precioTexto);
+
+    if (!numero.trim() || !nombre.trim() ||
+        precioTexto.trim() === "" ||
+        !Number.isFinite(precio) || precio < 0) {
+        alert("Verifica el número, nombre y precio.");
+        return;
+    }
+
+    const { error } = await db.from("articulos").insert({
+        numero: numero.trim(),
+        nombre: nombre.trim(),
+        precio
+    });
+
+    if (error) {
+        alert("No se pudo guardar. Verifica que el número no exista.");
+        console.error(error);
+        return;
+    }
+
+    mensaje("Artículo agregado correctamente.");
+    await cargarArticulos();
+}
+
+async function editarArticulo(articulo) {
+    const nombre = prompt("Nuevo nombre:", articulo.nombre);
+    if (nombre === null) return;
+
+    const precioTexto = prompt("Nuevo precio:", articulo.precio);
+    if (precioTexto === null) return;
+
+    const precio = Number(precioTexto);
+
+    if (!nombre.trim() || precioTexto.trim() === "" ||
+        !Number.isFinite(precio) || precio < 0) {
+        alert("Verifica el nombre y el precio.");
+        return;
+    }
+
+    const { error } = await db
+        .from("articulos")
+        .update({
+            nombre: nombre.trim(),
+            precio
+        })
+        .eq("id", articulo.id);
+
+    if (error) {
+        alert("No se pudo actualizar el artículo.");
+        console.error(error);
+        return;
+    }
+
+    mensaje("Artículo actualizado.");
+    await cargarArticulos();
+}
+
+async function eliminarArticulo(articulo) {
+    if (!confirm(
+        "¿Eliminar el artículo " + articulo.nombre + "?"
+    )) return;
+
+    const { error } = await db
+        .from("articulos")
+        .delete()
+        .eq("id", articulo.id);
+
+    if (error) {
+        alert("No se pudo eliminar el artículo.");
+        console.error(error);
+        return;
+    }
+
+    mensaje("Artículo eliminado.");
+    await cargarArticulos();
+}
+
+$("btnBuscar").addEventListener("click", buscar);
+
+$("busqueda").addEventListener("input", buscar);
+
+$("btnLogin").addEventListener("click", iniciarSesion);
+
+$("btnLogout").addEventListener("click", cerrarSesion);
+
+$("btnAgregar").addEventListener("click", agregarArticulo);
+
+db.auth.onAuthStateChange(() => {
+    revisarSesion();
+});
+
+cargarArticulos();
+revisarSesion();
+</script>
+
+</body>
+</html>
